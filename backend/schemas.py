@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from backend.models import Role, Severity, Status
 
@@ -10,20 +10,35 @@ from backend.models import Role, Severity, Status
 # ---- Auth ----
 
 class UserCreate(BaseModel):
+    # Role is intentionally NOT accepted here: public sign-up always gets the default role,
+    # otherwise anyone could register themselves as admin.
     email: EmailStr
-    password: str
-    full_name: str
-    role: Role = Role.soc_analyst
+    password: str = Field(min_length=8)
+    full_name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("password")
+    @classmethod
+    def password_fits_bcrypt(cls, v: str) -> str:
+        if len(v.encode("utf-8")) > 72:
+            raise ValueError("Password must be at most 72 bytes")
+        return v
+
+    @field_validator("full_name")
+    @classmethod
+    def strip_name(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Full name cannot be blank")
+        return v
 
 
 class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     email: EmailStr
     full_name: str
     role: Role
-
-    class Config:
-        from_attributes = True
 
 
 class Token(BaseModel):
@@ -34,21 +49,23 @@ class Token(BaseModel):
 # ---- Incidents ----
 
 class IncidentCreate(BaseModel):
-    title: str
-    description: str = ""
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=5000)
     severity: Severity = Severity.medium
     assigned_to: Optional[uuid.UUID] = None
 
 
 class IncidentUpdate(BaseModel):
-    title: Optional[str] = None
-    description: Optional[str] = None
+    title: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    description: Optional[str] = Field(default=None, max_length=5000)
     severity: Optional[Severity] = None
     status: Optional[Status] = None
-    assigned_to: Optional[uuid.UUID] = None
+    assigned_to: Optional[uuid.UUID] = None  # explicit null = unassign
 
 
 class IncidentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: uuid.UUID
     title: str
     description: str
@@ -58,5 +75,10 @@ class IncidentOut(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+
+class IncidentSummary(BaseModel):
+    critical: int = 0
+    high: int = 0
+    medium: int = 0
+    low: int = 0
+    total: int = 0

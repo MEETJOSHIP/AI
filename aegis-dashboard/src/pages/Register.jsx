@@ -2,21 +2,12 @@ import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Shield, UserPlus } from "lucide-react";
 import { registerUser } from "../services/api";
-import { useAuth } from "../contexts/AuthContext";
-
-const ROLES = [
-  { value: "admin", label: "Admin" },
-  { value: "soc_analyst", label: "SOC Analyst" },
-  { value: "noc_engineer", label: "NOC Engineer" },
-  { value: "cloud_engineer", label: "Cloud Engineer" },
-  { value: "manager", label: "Manager" },
-];
+import { useAuth } from "../contexts/auth-context";
 
 export default function Register() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState("soc_analyst");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -33,7 +24,6 @@ export default function Register() {
         email,
         password,
         full_name: fullName,
-        role,
       });
       setSuccess(true);
 
@@ -111,28 +101,16 @@ export default function Register() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={6}
+              minLength={8}
+              maxLength={72}
               className="w-full bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 placeholder-slate-600 outline-none focus:border-indigo-500"
-              placeholder="At least 6 characters"
+              placeholder="At least 8 characters"
             />
           </div>
 
-          <div>
-            <label className="text-[11px] uppercase tracking-wider text-slate-500 mb-1 block">
-              Role
-            </label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 outline-none focus:border-indigo-500"
-            >
-              {ROLES.map((r) => (
-                <option key={r.value} value={r.value}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <p className="text-[11px] text-slate-500">
+            New accounts start with the <span className="text-slate-300">SOC Analyst</span> role.
+          </p>
 
           {error && <div className="text-xs text-red-400">{error}</div>}
           {success && !error && (

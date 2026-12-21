@@ -8,8 +8,8 @@ import {
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { useAuth } from "../contexts/AuthContext";
-import { fetchIncidentsSummary } from "../services/api";
+import { useAuth } from "../contexts/auth-context";
+import { fetchIncidentsSummary, UnauthorizedError } from "../services/api";
 
 const KPIS = [
   { label: "Security Score", value: 83, suffix: "/100", trend: 6, color: "text-indigo-400", bar: "bg-indigo-500" },
@@ -271,18 +271,24 @@ export default function Dashboard() {
       setRealIncidents(null);
       return;
     }
+    let cancelled = false;
     const load = async () => {
       try {
         const data = await fetchIncidentsSummary(token);
-        setRealIncidents(data);
-      } catch {
-        // backend unreachable mid-session - keep last known value
+        if (!cancelled) setRealIncidents(data);
+      } catch (err) {
+        // Token expired or revoked: sign out so the user can log in again
+        if (err instanceof UnauthorizedError) logout();
+        // Otherwise the backend is unreachable mid-session - keep last known value
       }
     };
     load();
     const iv = setInterval(load, 5000);
-    return () => clearInterval(iv);
-  }, [token]);
+    return () => {
+      cancelled = true;
+      clearInterval(iv);
+    };
+  }, [token, logout]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-200 font-sans">

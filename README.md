@@ -17,13 +17,13 @@ This is a **hackathon prototype**, not a production system.
 
 | Layer                         | Status                                          |
 | ----------------------------- | ----------------------------------------------- |
-| Frontend UI (this repo)       | ✅ Fully functional                              |
-| Data shown on screen          | 🎭 Simulated (mock data, randomized in-browser) |
-| Backend / Database            | 🚧 Not yet built — see [Roadmap](#-roadmap)     |
-| Cloud / security integrations | 🚧 Not yet built                                |
+| Frontend UI                   | ✅ Fully functional                              |
+| Auth (JWT) + Incidents API    | ✅ FastAPI + PostgreSQL                          |
+| Active Incidents panel        | ✅ Live from the database once signed in         |
+| Other dashboard panels        | 🎭 Simulated (mock data, randomized in-browser) |
+| Cloud / security integrations | 🚧 Not yet built — see [Roadmap](#️-roadmap)    |
 
-
-All metrics, alerts, and incidents are generated client-side for demo purposes and reset on page refresh. No real infrastructure, cloud account, or security tooling is connected.
+Apart from the Active Incidents panel, metrics and alerts are generated client-side for demo purposes and reset on page refresh. No real infrastructure, cloud account, or security tooling is connected.
 
 ## ✨ Features (this module)
 
@@ -42,17 +42,17 @@ All metrics, alerts, and incidents are generated client-side for demo purposes a
 
 **Frontend**
 
-- React 18
+- React 19 + React Router 7
 - Vite
 - Tailwind CSS v4
 - Recharts
 - Lucide React (icons)
 
-**Planned backend** *(not yet implemented — see Roadmap)*
+**Backend**
 
 - FastAPI
-- SQLAlchemy + PostgreSQL
-- JWT Authentication / RBAC
+- SQLAlchemy 2 + PostgreSQL 16 (via Docker Compose)
+- JWT authentication (PyJWT + bcrypt), role checks, rate-limited auth endpoints (slowapi)
 
 
 
@@ -62,41 +62,79 @@ All metrics, alerts, and incidents are generated client-side for demo purposes a
 
 ### Prerequisites
 
-- Node.js 18+
-- npm
+- Node.js 18+ and npm
+- Python 3.12
+- Docker Desktop (for PostgreSQL)
 
-
-
-### Installation
+### 1. Database
 
 ```bash
-git clone https://github.com/<your-username>/aegis-dashboard.git
+docker compose up -d db
+```
+
+### 2. Backend (run from the repository root)
+
+```bash
+python -m venv venv
+venv\Scripts\activate          # macOS/Linux: source venv/bin/activate
+pip install -r backend/requirements.txt
+copy backend\.env.example backend\.env   # macOS/Linux: cp backend/.env.example backend/.env
+# then edit backend/.env and set JWT_SECRET_KEY to a long random string
+uvicorn backend.main:app --reload
+```
+
+The API runs at http://localhost:8000. Interactive docs: http://localhost:8000/docs
+
+### 3. Frontend
+
+```bash
 cd aegis-dashboard
 npm install
 npm run dev
 ```
 
-Then open [http://localhost:5173](http://localhost:5173) in your browser.
+Open http://localhost:5173, create an account, and sign in.
 
 ### Build for production
 
 ```bash
+cd aegis-dashboard
 npm run build
 npm run preview
 ```
 
+### API overview
 
+| Method | Path                      | Auth                 |
+| ------ | ------------------------- | -------------------- |
+| POST   | `/api/auth/register`      | public (5/min)       |
+| POST   | `/api/auth/login`         | public (5/min)       |
+| GET    | `/api/auth/me`            | any signed-in user   |
+| GET    | `/api/incidents/`         | any signed-in user   |
+| GET    | `/api/incidents/summary`  | any signed-in user   |
+| POST   | `/api/incidents/`         | any signed-in user   |
+| PATCH  | `/api/incidents/{id}`     | any signed-in user   |
+| DELETE | `/api/incidents/{id}`     | admin or manager     |
+
+New accounts always get the `soc_analyst` role. To promote a user, update the `role` column in the database.
 
 ## 📁 Project Structure
 
 ```
-aegis-dashboard/
-├── src/
-│   ├── App.jsx        # Main dashboard (Executive Command Center)
-│   ├── index.css       # Tailwind entry point
-│   └── main.jsx        # React entry point
-├── vite.config.js      # Vite + Tailwind plugin config
-└── package.json
+aegisAI/
+├── aegis-dashboard/            # React + Vite frontend
+│   └── src/
+│       ├── App.jsx             # Routes
+│       ├── contexts/           # Auth state (token storage, login/logout)
+│       ├── components/         # ProtectedRoute
+│       ├── pages/              # Login, Register, Dashboard
+│       └── services/api.js     # Backend API client
+├── backend/                    # FastAPI app (run as `uvicorn backend.main:app`)
+│   ├── main.py                 # App, CORS, rate limiting
+│   ├── auth.py                 # Password hashing, JWT, role checks
+│   ├── models.py / schemas.py  # SQLAlchemy models / Pydantic schemas
+│   └── routers/                # auth, incidents
+└── docker-compose.yml          # PostgreSQL + Redis
 ```
 
 
@@ -106,7 +144,7 @@ aegis-dashboard/
 This dashboard is Phase 1 of a larger planned platform:
 
 - [x] **Phase 1** — Executive Dashboard UI (this repo)
-- [ ] **Phase 2** — Real authentication (JWT/RBAC) + PostgreSQL-backed data models
+- [x] **Phase 2** — Real authentication (JWT/RBAC) + PostgreSQL-backed data models
 - [ ] **Phase 3** — SOC module: threat detection, MITRE ATT&CK mapping, case management
 - [ ] **Phase 4** — NOC module: device/network monitoring, topology map
 - [ ] **Phase 5** — CloudOps + DevSecOps: cloud resource monitoring, vulnerability & secrets scanning

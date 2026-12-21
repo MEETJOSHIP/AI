@@ -1,14 +1,29 @@
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend import models, schemas
 from backend.database import get_db
-from backend.auth import get_current_user
+from backend.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
+
+NON_NULLABLE_FIELDS = {"title", "description", "severity", "status"}
+
+
+def _get_incident_or_404(db: Session, incident_id: uuid.UUID) -> models.Incident:
+    incident = db.get(models.Incident, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    return incident
+
+
+def _ensure_user_exists(db: Session, user_id: Optional[uuid.UUID]) -> None:
+    if user_id is not None and db.get(models.User, user_id) is None:
+        raise HTTPException(status_code=422, detail="assigned_to does not match any user")
 
 
 @router.get("/", response_model=List[schemas.IncidentOut])
@@ -26,16 +41,21 @@ def list_incidents(
     return query.order_by(models.Incident.created_at.desc()).all()
 
 
-@router.get("/summary")
+@router.get("/summary", response_model=schemas.IncidentSummary)
 def incidents_summary(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    incidents = db.query(models.Incident).all()
-    summary = {"critical": 0, "high": 0, "medium": 0, "low": 0}
-    for i in incidents:
-        summary[i.severity.value] += 1
-    summary["total"] = len(incidents)
+    # Count in the database instead of loading every row into memory
+    rows = (
+        db.query(models.Incident.severity, func.count(models.Incident.id))
+        .group_by(models.Incident.severity)
+        .all()
+    )
+    summary = {sev.value: 0 for sev in models.Severity}
+    for severity, count in rows:
+        summary[severity.value] = count
+    summary["total"] = sum(summary.values())
     return summary
 
 
@@ -45,6 +65,7 @@ def create_incident(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
+    _ensure_user_exists(db, payload.assigned_to)
     incident = models.Incident(**payload.model_dump())
     db.add(incident)
     db.commit()
@@ -59,11 +80,16 @@ def update_incident(
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    incident = db.query(models.Incident).filter(models.Incident.id == incident_id).first()
-    if not incident:
-        raise HTTPException(status_code=404, detail="Incident not found")
+    incident = _get_incident_or_404(db, incident_id)
+    changes = payload.model_dump(exclude_unset=True)
 
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    null_fields = sorted(f for f, v in changes.items() if v is None and f in NON_NULLABLE_FIELDS)
+    if null_fields:
+        raise HTTPException(status_code=422, detail=f"These fields cannot be null: {', '.join(null_fields)}")
+    if "assigned_to" in changes:
+        _ensure_user_exists(db, changes["assigned_to"])
+
+    for field, value in changes.items():
         setattr(incident, field, value)
 
     db.commit()
@@ -75,10 +101,9 @@ def update_incident(
 def delete_incident(
     incident_id: uuid.UUID,
     db: Session = Depends(get_db),
-    current_user: models.User = Depends(get_current_user),
+    current_user: models.User = Depends(require_role(models.Role.admin, models.Role.manager)),
 ):
-    incident = db.query(models.Incident).filter(models.Incident.id == incident_id).first()
-    if not incident:
-        raise HTTPException(status_code=404, detail="Incident not found")
+    incident = _get_incident_or_404(db, incident_id)
     db.delete(incident)
     db.commit()
+    return Response(status_code=204)

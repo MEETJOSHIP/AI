@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { Shield, Lock } from "lucide-react";
-import { useAuth } from "../contexts/AuthContext";
+import { useAuth } from "../contexts/auth-context";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -54,6 +54,7 @@ export default function Login() {
               onChange={(e) => setEmail(e.target.value)}
               required
               className="w-full bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 placeholder-slate-600 outline-none focus:border-indigo-500"
+              autoComplete="email"
               placeholder="you@company.com"
             />
           </div>
@@ -68,6 +69,7 @@ export default function Login() {
               onChange={(e) => setPassword(e.target.value)}
               required
               className="w-full bg-slate-950 border border-slate-700 rounded px-3 py-2 text-sm text-slate-200 placeholder-slate-600 outline-none focus:border-indigo-500"
+              autoComplete="current-password"
               placeholder="••••••••"
             />
           </div>
@@ -91,7 +93,7 @@ export default function Login() {
         </p>
 
         <p className="text-center text-[11px] text-slate-600 mt-3">
-          Simulated dashboard data loads regardless of login — this only unlocks live backend data.
+          Only the Active Incidents panel reads from the backend; the other panels show simulated data.
         </p>
       </div>
     </div>

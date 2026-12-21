@@ -1,11 +1,26 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
-
-const AuthContext = createContext(null);
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { loginRequest } from "../services/api";
+import { AuthContext } from "./auth-context";
 
 const TOKEN_KEY = "aegis_token";
 
+/** Returns true if the JWT is missing, malformed or past its `exp` claim. */
+function isTokenExpired(token) {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.exp === "number" && payload.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
+
+function loadStoredToken() {
+  const stored = localStorage.getItem(TOKEN_KEY);
+  return stored && !isTokenExpired(stored) ? stored : null;
+}
+
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY));
+  const [token, setToken] = useState(loadStoredToken);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -17,29 +32,11 @@ export function AuthProvider({ children }) {
     }
   }, [token]);
 
-  const login = async (email, password) => {
+  const login = useCallback(async (email, password) => {
     setError("");
     setLoading(true);
     try {
-      const body = new URLSearchParams();
-      body.append("username", email);
-      body.append("password", password);
-
-      const res = await fetch(
-        `${import.meta.env.VITE_API_BASE || "http://localhost:8000"}/api/auth/login`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body,
-        }
-      );
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || "Login failed");
-      }
-
-      const data = await res.json();
+      const data = await loginRequest(email, password);
       setToken(data.access_token);
       return true;
     } catch (err) {
@@ -48,21 +45,17 @@ export function AuthProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
+    setError("");
     setToken(null);
-  };
+  }, []);
 
-  return (
-    <AuthContext.Provider value={{ token, isAuthenticated: !!token, login, logout, loading, error }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ token, isAuthenticated: !!token, login, logout, loading, error }),
+    [token, login, logout, loading, error]
   );
-}
 
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used within an AuthProvider");
-  return ctx;
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
