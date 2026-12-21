@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { loginRequest } from "../services/api";
+import { apiGet, loginRequest, UnauthorizedError } from "../services/api";
 import { AuthContext } from "./auth-context";
 
 const TOKEN_KEY = "aegis_token";
@@ -21,6 +21,7 @@ function loadStoredToken() {
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(loadStoredToken);
+  const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,6 +32,30 @@ export function AuthProvider({ children }) {
       localStorage.removeItem(TOKEN_KEY);
     }
   }, [token]);
+
+  const logout = useCallback(() => {
+    setError("");
+    setUser(null);
+    setToken(null);
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    if (!token) return;
+    try {
+      setUser(await apiGet("/api/auth/me", token));
+    } catch (err) {
+      if (err instanceof UnauthorizedError) logout();
+      // Backend unreachable: keep the token; pages show their own errors
+    }
+  }, [token, logout]);
+
+  useEffect(() => {
+    if (token) {
+      refreshUser();
+    } else {
+      setUser(null);
+    }
+  }, [token, refreshUser]);
 
   const login = useCallback(async (email, password) => {
     setError("");
@@ -47,14 +72,9 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const logout = useCallback(() => {
-    setError("");
-    setToken(null);
-  }, []);
-
   const value = useMemo(
-    () => ({ token, isAuthenticated: !!token, login, logout, loading, error }),
-    [token, login, logout, loading, error]
+    () => ({ token, user, isAuthenticated: !!token, login, logout, refreshUser, loading, error }),
+    [token, user, login, logout, refreshUser, loading, error]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

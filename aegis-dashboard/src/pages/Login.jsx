@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate, useLocation, Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Shield, Lock } from "lucide-react";
 import { useAuth } from "../contexts/auth-context";
 
@@ -7,17 +7,10 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const { login, loading, error } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  const from = location.state?.from?.pathname || "/";
-
+  // On success the token is set and GuestOnly (App.jsx) redirects to the originally requested page
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const success = await login(email, password);
-    if (success) {
-      navigate(from, { replace: true });
-    }
+    await login(email, password);
   };
 
   return (

@@ -1,6 +1,6 @@
 # AegisAI — Enterprise Operations Copilot
 
-> AI-powered, unified security & infrastructure command center — Executive Dashboard prototype.
+> Unified security & infrastructure command center: SOC, NOC, CloudOps, DevSecOps, incidents and an ops copilot in one app.
 
 ---
 
@@ -8,35 +8,41 @@
 
 AegisAI is a concept for a unified enterprise operations platform — bringing SOC, NOC, CloudOps, DevSecOps, and AI-driven insights into a single command center, inspired by tools like Microsoft Defender, Splunk, CrowdStrike, and Datadog.
 
-This repository contains the **Executive Command Center** module: a fully functional, animated dashboard UI demonstrating the core visual and interaction design for the platform.
+This repository contains the full working prototype: a FastAPI backend with JWT auth and role-based access, a PostgreSQL-backed incident workflow, and a React frontend with a page for each of the platform's ten modules.
 
 ## ⚠️ Project Status
 
 This is a **hackathon prototype**, not a production system.
 
 
-| Layer                         | Status                                          |
-| ----------------------------- | ----------------------------------------------- |
-| Frontend UI                   | ✅ Fully functional                              |
-| Auth (JWT) + Incidents API    | ✅ FastAPI + PostgreSQL                          |
-| Active Incidents panel        | ✅ Live from the database once signed in         |
-| Other dashboard panels        | 🎭 Simulated (mock data, randomized in-browser) |
-| Cloud / security integrations | 🚧 Not yet built — see [Roadmap](#️-roadmap)    |
+| Area                                            | Data                                                   |
+| ----------------------------------------------- | ------------------------------------------------------ |
+| Auth, roles, user management                    | ✅ Real (database)                                      |
+| Incidents (create / assign / triage / delete)   | ✅ Real (database)                                      |
+| Analytics & Reports: incident figures           | ✅ Real (computed from the database)                    |
+| AI Copilot: incident answers                    | ✅ Real (rule-based over the database, no external LLM) |
+| SOC, NOC, CloudOps, DevSecOps, Digital Twin     | 🎭 Simulated by the backend                             |
+| Dashboard KPIs, alerts, traffic; alert analytics | 🎭 Simulated by the backend                             |
+| Attack Simulator                                | 🎭 Simulated runs; can open real incidents              |
 
-Apart from the Active Incidents panel, metrics and alerts are generated client-side for demo purposes and reset on page refresh. No real infrastructure, cloud account, or security tooling is connected.
+Every simulated panel carries a **Simulated** badge; every database-backed panel carries **Live DB**. No real infrastructure, cloud account or security tool is connected. The simulator (`backend/simulation.py`) is the single place to swap in real integrations later.
 
-## ✨ Features (this module)
+## ✨ Modules
 
-- **Live KPI cards** — Security Score, Infrastructure/Network/Cloud Health with animated trend indicators
-- **Animated 3D threat globe** — rotating point-sphere rendered on `<canvas>`, with pulsing attack arcs between simulated threat nodes
-- **Live Alerts feed** — auto-updating alert stream with real relative timestamps
-- **Active Incidents breakdown** — severity-classified incident counts
-- **AI Recommendations panel**
-- **Traffic Overview chart** — live-scrolling area chart (Recharts)
-- **Core Modules Overview** — preview grid of the planned platform (SOC, NOC, CloudOps, DevSecOps, AI Copilot, Digital Twin, Incidents, Analytics, Reports, Attack Simulator)
-- Dark, cyberpunk-inspired UI with an indigo/cyan accent system
-
-
+| Page | What it does |
+| --- | --- |
+| **Command Center** | KPI cards, animated threat globe, live alert feed, incidents by severity, recommendations, 24h traffic, links to every module |
+| **Incidents** | Create incidents; change status, severity and assignee inline; filter; expand for details; delete (admin/manager) |
+| **SOC** | Alert queue with MITRE ATT&CK technique IDs, detections by tactic, top techniques, top attack sources |
+| **NOC** | Device inventory with status/CPU/latency/loss, WAN link utilisation, bandwidth chart |
+| **CloudOps** | AWS/Azure/GCP inventory and spend, spend by service, compliance scores, posture findings |
+| **DevSecOps** | Per-repo vulnerabilities and exposed secrets, CI pipeline runs, container image scan results |
+| **AI Copilot** | Chat that answers ops questions ("open critical incidents?", "which devices are down?") from live incidents and module data |
+| **Digital Twin** | Interactive topology map by network zone; click a node to see its status and links |
+| **Analytics** | 14-day incident trend by severity, status breakdown, MTTR, alert volume vs. false positives |
+| **Reports** | Executive, security and compliance reports; export CSV / JSON or print to PDF |
+| **Attack Simulator** | Run phishing, ransomware, brute-force or exfiltration kill chains; see what was detected/blocked; optionally open an incident |
+| **User Management** | Admins change user roles (the last admin cannot be demoted) |
 
 ## 🛠️ Tech Stack
 
@@ -95,6 +101,24 @@ npm run dev
 
 Open http://localhost:5173, create an account, and sign in.
 
+### 4. Make yourself an admin
+
+New accounts always get the `soc_analyst` role. Promote your account once from the repository root:
+
+```bash
+python -m backend.manage make-admin you@company.com
+```
+
+Sign out and back in; **User Management** appears in the sidebar, where you can assign roles to everyone else.
+
+### Running the tests
+
+```bash
+pip install -r backend/requirements-dev.txt
+python -m pytest backend/tests -q        # uses a throwaway SQLite DB; no Docker needed
+cd aegis-dashboard && npm run lint && npm run build
+```
+
 ### Build for production
 
 ```bash
@@ -105,53 +129,70 @@ npm run preview
 
 ### API overview
 
-| Method | Path                      | Auth                 |
-| ------ | ------------------------- | -------------------- |
-| POST   | `/api/auth/register`      | public (5/min)       |
-| POST   | `/api/auth/login`         | public (5/min)       |
-| GET    | `/api/auth/me`            | any signed-in user   |
-| GET    | `/api/incidents/`         | any signed-in user   |
-| GET    | `/api/incidents/summary`  | any signed-in user   |
-| POST   | `/api/incidents/`         | any signed-in user   |
-| PATCH  | `/api/incidents/{id}`     | any signed-in user   |
-| DELETE | `/api/incidents/{id}`     | admin or manager     |
+All endpoints except register, login and health require a `Bearer` token.
 
-New accounts always get the `soc_analyst` role. To promote a user, update the `role` column in the database.
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/api/auth/register` | public, 5/min; role is always `soc_analyst` |
+| POST | `/api/auth/login` | public, 5/min; OAuth2 form (`username` = email) |
+| GET | `/api/auth/me` | current user |
+| GET | `/api/users/` | all users (assignee picker) |
+| PATCH | `/api/users/{id}/role` | **admin only** |
+| GET / POST | `/api/incidents/` | list (filter `?status=&severity=`) / create |
+| GET | `/api/incidents/summary` | counts by severity |
+| PATCH | `/api/incidents/{id}` | update fields |
+| DELETE | `/api/incidents/{id}` | **admin or manager** |
+| GET | `/api/dashboard/overview` | simulated |
+| GET | `/api/soc/overview`, `/api/noc/overview`, `/api/cloud/overview`, `/api/devsecops/overview`, `/api/twin/topology` | simulated |
+| GET | `/api/analytics/overview` | incident stats from DB + simulated alert volume |
+| GET | `/api/reports`, `/api/reports/{executive\|security\|compliance}` | report types / generate |
+| GET | `/api/simulator/scenarios` | attack scenarios |
+| POST | `/api/simulator/run` | `{"scenario": "ransomware", "create_incident": true}` |
+| GET | `/api/copilot/suggestions` | example questions |
+| POST | `/api/copilot/ask` | `{"question": "..."}` |
 
 ## 📁 Project Structure
 
 ```
 aegisAI/
-├── aegis-dashboard/            # React + Vite frontend
+├── aegis-dashboard/                # React + Vite frontend
 │   └── src/
-│       ├── App.jsx             # Routes
-│       ├── contexts/           # Auth state (token storage, login/logout)
-│       ├── components/         # ProtectedRoute
-│       ├── pages/              # Login, Register, Dashboard
-│       └── services/api.js     # Backend API client
-├── backend/                    # FastAPI app (run as `uvicorn backend.main:app`)
-│   ├── main.py                 # App, CORS, rate limiting
-│   ├── auth.py                 # Password hashing, JWT, role checks
-│   ├── models.py / schemas.py  # SQLAlchemy models / Pydantic schemas
-│   └── routers/                # auth, incidents
-└── docker-compose.yml          # PostgreSQL + Redis
+│       ├── App.jsx                 # Routes (pages are lazy-loaded)
+│       ├── components/             # Layout (sidebar/header), ui primitives, ThreatGlobe, ProtectedRoute
+│       ├── contexts/               # Auth state: token, current user, login/logout
+│       ├── hooks/useApiData.js     # Authenticated fetch + polling; signs out on 401
+│       ├── lib/format.js           # Colours, labels, date/number formatting
+│       ├── pages/                  # One page per module + Login/Register
+│       └── services/api.js         # Backend API client
+├── backend/                        # FastAPI app (run as `uvicorn backend.main:app`)
+│   ├── main.py                     # App, CORS, rate limiting, router registration
+│   ├── auth.py                     # bcrypt hashing, JWT, role checks
+│   ├── models.py / schemas.py      # SQLAlchemy models / Pydantic schemas
+│   ├── simulation.py               # Simulated telemetry for modules without real data sources
+│   ├── manage.py                   # CLI: make-admin
+│   ├── routers/                    # auth, users, incidents, modules, insights, simulator, copilot
+│   └── tests/                      # pytest API tests (SQLite)
+└── docker-compose.yml              # PostgreSQL (+ Redis, not used yet)
 ```
 
 
 
 ## 🗺️ Roadmap
 
-This dashboard is Phase 1 of a larger planned platform:
-
-- [x] **Phase 1** — Executive Dashboard UI (this repo)
+- [x] **Phase 1** — Executive Dashboard UI
 - [x] **Phase 2** — Real authentication (JWT/RBAC) + PostgreSQL-backed data models
-- [ ] **Phase 3** — SOC module: threat detection, MITRE ATT&CK mapping, case management
-- [ ] **Phase 4** — NOC module: device/network monitoring, topology map
-- [ ] **Phase 5** — CloudOps + DevSecOps: cloud resource monitoring, vulnerability & secrets scanning
-- [ ] **Phase 6** — AI Copilot: conversational assistant for ops/security queries
-- [ ] **Phase 7** — Analytics, Reports, and interactive Digital Twin (React Flow)
+- [x] **Phase 3** — SOC module: alert queue, MITRE ATT&CK mapping; case management via Incidents *(simulated telemetry)*
+- [x] **Phase 4** — NOC module: device/link monitoring, topology map *(simulated telemetry)*
+- [x] **Phase 5** — CloudOps + DevSecOps: cloud inventory/cost/posture, vulnerability & secrets scanning *(simulated telemetry)*
+- [x] **Phase 6** — AI Copilot: conversational assistant for ops/security queries *(rule-based)*
+- [x] **Phase 7** — Analytics, Reports, interactive Digital Twin, Attack Simulator
 
+**Next steps** toward production:
 
+- Replace `backend/simulation.py` with real connectors (SIEM/EDR, SNMP/NetFlow, cloud provider APIs, scanner output)
+- Back the AI Copilot with an LLM for free-form questions
+- Alembic migrations instead of `create_all`
+- Incident comments/timeline and audit log
 
 ## 👤 Author
 

@@ -54,20 +54,18 @@ export function registerUser(payload) {
   });
 }
 
-export function fetchIncidentsSummary(token) {
-  return request("/api/incidents/summary", { token, fallbackError: "Failed to fetch incidents summary" });
+/** Generic authenticated GET. */
+export function apiGet(path, token) {
+  return request(path, { token, fallbackError: "Failed to load data" });
 }
 
-export function fetchIncidents(token) {
-  return request("/api/incidents/", { token, fallbackError: "Failed to fetch incidents" });
-}
-
-export function createIncident(token, payload) {
-  return request("/api/incidents/", {
-    method: "POST",
+/** Generic authenticated POST / PATCH / DELETE with a JSON body. */
+export function apiSend(method, path, token, body) {
+  return request(path, {
+    method,
     token,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    fallbackError: "Failed to create incident",
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    fallbackError: "Request failed",
   });
 }

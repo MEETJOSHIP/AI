@@ -27,12 +27,9 @@ export default function Register() {
       });
       setSuccess(true);
 
+      // On success GuestOnly (App.jsx) redirects to the dashboard; otherwise send them to sign in
       const loggedIn = await login(email, password);
-      if (loggedIn) {
-        navigate("/", { replace: true });
-      } else {
-        navigate("/login", { replace: true });
-      }
+      if (!loggedIn) navigate("/login", { replace: true });
     } catch (err) {
       setError(err.message || "Registration failed");
     } finally {

@@ -8,7 +8,7 @@ from slowapi.errors import RateLimitExceeded
 
 from backend.database import engine, Base
 from backend.limiter import limiter
-from backend.routers import auth, incidents
+from backend.routers import auth, copilot, incidents, insights, modules, simulator, users
 
 
 @asynccontextmanager
@@ -39,8 +39,9 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-app.include_router(auth.router)
-app.include_router(incidents.router)
+for router in (auth.router, users.router, incidents.router, modules.router,
+               insights.router, simulator.router, copilot.router):
+    app.include_router(router)
 
 
 @app.get("/api/health")

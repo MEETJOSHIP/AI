@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -75,6 +75,13 @@ class IncidentOut(BaseModel):
     created_at: datetime
     updated_at: datetime
 
+    @field_validator("created_at", "updated_at")
+    @classmethod
+    def ensure_utc(cls, v: datetime) -> datetime:
+        # SQLite and pre-existing "timestamp without time zone" columns return naive values;
+        # they are stored as UTC, so label them as such or browsers read them as local time.
+        return v.replace(tzinfo=timezone.utc) if v.tzinfo is None else v
+
 
 class IncidentSummary(BaseModel):
     critical: int = 0
@@ -82,3 +89,27 @@ class IncidentSummary(BaseModel):
     medium: int = 0
     low: int = 0
     total: int = 0
+
+
+# ---- Users ----
+
+class RoleUpdate(BaseModel):
+    role: Role
+
+
+# ---- Attack simulator ----
+
+class SimulationRequest(BaseModel):
+    scenario: str = Field(min_length=1, max_length=50)
+    create_incident: bool = False
+
+
+# ---- Copilot ----
+
+class CopilotQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+
+
+class CopilotAnswer(BaseModel):
+    answer: str
+    engine: str
