@@ -13,3 +13,9 @@ __pycache__/
 # Node
 node_modules/
 dist/
+
+# Test output
+.coverage
+coverage.xml
+htmlcov/
+e2e-artifacts/

@@ -1,6 +1,17 @@
 export const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8000";
 
-/** Error thrown when the backend rejects the token (expired / invalid). */
+/**
+ * Session model: the backend keeps the signed session in an httpOnly cookie that page
+ * scripts cannot read. Every request sends it (credentials: "include"). State-changing
+ * requests also send the session's CSRF token, which lives only in this module's memory.
+ */
+let csrfToken = null;
+
+export function setCsrfToken(token) {
+  csrfToken = token || null;
+}
+
+/** Error thrown when the backend rejects the session (expired / invalid / signed out). */
 export class UnauthorizedError extends Error {
   constructor(message = "Session expired — please sign in again") {
     super(message);
@@ -16,18 +27,22 @@ async function errorMessage(res, fallback) {
   return fallback;
 }
 
-async function request(path, { token, fallbackError, ...options } = {}) {
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+async function request(path, { fallbackError, sessionErrors = true, ...options } = {}) {
+  const method = (options.method || "GET").toUpperCase();
   const headers = { ...(options.headers || {}) };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (!SAFE_METHODS.has(method) && csrfToken) headers["X-CSRF-Token"] = csrfToken;
 
   let res;
   try {
-    res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+    res = await fetch(`${API_BASE}${path}`, { ...options, method, headers, credentials: "include" });
   } catch {
     throw new Error("Could not reach the backend");
   }
 
-  if (res.status === 401 && token) throw new UnauthorizedError();
+  // 401 = no valid session. (Login's own 401 means wrong password, so it opts out.)
+  if (res.status === 401 && sessionErrors) throw new UnauthorizedError();
   if (!res.ok) throw new Error(await errorMessage(res, fallbackError || "Request failed"));
   if (res.status === 204) return null;
   return res.json();
@@ -41,8 +56,13 @@ export function loginRequest(email, password) {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
+    sessionErrors: false,
     fallbackError: "Login failed",
   });
+}
+
+export function logoutRequest() {
+  return request("/api/auth/logout", { method: "POST", sessionErrors: false });
 }
 
 export function registerUser(payload) {
@@ -54,16 +74,15 @@ export function registerUser(payload) {
   });
 }
 
-/** Generic authenticated GET. */
-export function apiGet(path, token) {
-  return request(path, { token, fallbackError: "Failed to load data" });
+/** Authenticated GET. */
+export function apiGet(path) {
+  return request(path, { fallbackError: "Failed to load data" });
 }
 
-/** Generic authenticated POST / PATCH / DELETE with a JSON body. */
-export function apiSend(method, path, token, body) {
+/** Authenticated POST / PATCH / DELETE with an optional JSON body. */
+export function apiSend(method, path, body) {
   return request(path, {
     method,
-    token,
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     fallbackError: "Request failed",

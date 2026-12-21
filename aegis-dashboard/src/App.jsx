@@ -21,25 +21,27 @@ const Analytics = lazy(() => import("./pages/Analytics"));
 const Reports = lazy(() => import("./pages/Reports"));
 const Simulator = lazy(() => import("./pages/Simulator"));
 const AdminUsers = lazy(() => import("./pages/AdminUsers"));
+const AuditLog = lazy(() => import("./pages/AuditLog"));
 
 /**
  * Login / register pages are pointless once signed in. Send the user to the page
  * they originally asked for (set by ProtectedRoute), or the dashboard.
  */
 function GuestOnly({ children }) {
-  const { isAuthenticated } = useAuth();
+  const { status } = useAuth();
   const location = useLocation();
-  if (!isAuthenticated) return children;
+  if (status === "checking") return <LoadingState label="Checking session..." />;
+  if (status !== "authenticated") return children;
   const from = location.state?.from;
   const target = from ? `${from.pathname}${from.search ?? ""}${from.hash ?? ""}` : "/";
   return <Navigate to={target} replace />;
 }
 
-/** Admin-only pages (the backend enforces this too). */
-function AdminOnly({ children }) {
+/** Pages limited to some roles (the backend enforces this too). */
+function RolesOnly({ roles, children }) {
   const { user } = useAuth();
   if (!user) return <LoadingState />;
-  return user.role === "admin" ? children : <Navigate to="/" replace />;
+  return roles.includes(user.role) ? children : <Navigate to="/" replace />;
 }
 
 export default function App() {
@@ -67,7 +69,8 @@ export default function App() {
             <Route path="analytics" element={<Analytics />} />
             <Route path="reports" element={<Reports />} />
             <Route path="simulator" element={<Simulator />} />
-            <Route path="admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
+            <Route path="admin/users" element={<RolesOnly roles={["admin"]}><AdminUsers /></RolesOnly>} />
+            <Route path="audit" element={<RolesOnly roles={["admin", "manager"]}><AuditLog /></RolesOnly>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

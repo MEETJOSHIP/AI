@@ -31,7 +31,7 @@ function toCsv(report) {
 }
 
 export default function Reports() {
-  const { token, logout } = useAuth();
+  const { logout } = useAuth();
   const types = useApiData("/api/reports");
   const [report, setReport] = useState(null);
   const [loadingId, setLoadingId] = useState(null);
@@ -41,7 +41,7 @@ export default function Reports() {
     setLoadingId(id);
     setError("");
     try {
-      setReport(await apiGet(`/api/reports/${id}`, token));
+      setReport(await apiGet(`/api/reports/${id}`));
     } catch (err) {
       if (err instanceof UnauthorizedError) return logout();
       setError(err.message);

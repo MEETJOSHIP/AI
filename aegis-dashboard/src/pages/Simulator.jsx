@@ -13,7 +13,7 @@ const VERDICT_TEXT = {
 };
 
 export default function Simulator() {
-  const { token, logout } = useAuth();
+  const { logout } = useAuth();
   const scenarios = useApiData("/api/simulator/scenarios");
   const [selected, setSelected] = useState("phishing");
   const [createIncident, setCreateIncident] = useState(true);
@@ -25,7 +25,7 @@ export default function Simulator() {
     setRunning(true);
     setError("");
     try {
-      setResult(await apiSend("POST", "/api/simulator/run", token, { scenario: selected, create_incident: createIncident }));
+      setResult(await apiSend("POST", "/api/simulator/run", { scenario: selected, create_incident: createIncident }));
     } catch (err) {
       if (err instanceof UnauthorizedError) return logout();
       setError(err.message);

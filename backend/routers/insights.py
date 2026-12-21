@@ -1,6 +1,9 @@
-"""Analytics and reports, computed from real incidents plus simulated module telemetry."""
-import random
-from datetime import datetime, timedelta, timezone
+"""Analytics and reports, computed from the database and the live module sources.
+
+Only the compliance report's cloud sections are simulated (no cloud account is connected);
+they are flagged `simulated: true`.
+"""
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -8,6 +11,8 @@ from sqlalchemy.orm import Session
 from backend import models, simulation
 from backend.auth import get_current_user
 from backend.database import get_db
+from backend.services import overview, soc
+from backend.services.timeutil import as_utc, utcnow
 
 router = APIRouter(prefix="/api", tags=["insights"])
 
@@ -18,11 +23,6 @@ REPORT_TYPES = {
     "security": "Security Operations Report",
     "compliance": "Compliance & Cloud Posture Report",
 }
-
-
-def as_utc(dt: datetime) -> datetime:
-    """SQLite (and older Postgres columns) return naive datetimes; treat them as UTC."""
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
 def _incident_stats(db: Session) -> dict:
@@ -50,11 +50,22 @@ def _incident_stats(db: Session) -> dict:
     }
 
 
+def _per_day(timestamps, days) -> dict:
+    counts = {d: 0 for d in days}
+    for ts in timestamps:
+        day = as_utc(ts).date()
+        if day in counts:
+            counts[day] += 1
+    return counts
+
+
 @router.get("/analytics/overview")
 def analytics_overview(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     stats = _incident_stats(db)
-    today = datetime.now(timezone.utc).date()
+    today = utcnow().date()
     days = [today - timedelta(days=i) for i in range(ANALYTICS_DAYS - 1, -1, -1)]
+    start = utcnow() - timedelta(days=ANALYTICS_DAYS + 1)
+
     per_day = {d: {s.value: 0 for s in models.Severity} for d in days}
     for inc in stats["incidents"]:
         if not inc.created_at:
@@ -62,13 +73,12 @@ def analytics_overview(db: Session = Depends(get_db), current_user: models.User 
         day = as_utc(inc.created_at).date()
         if day in per_day:
             per_day[day][inc.severity.value] += 1
-
     incident_trend = [{"date": d.isoformat(), **per_day[d]} for d in days]
 
-    alert_trend = []
-    for d in days:
-        r = random.Random(f"alert-volume:{d.isoformat()}")
-        alert_trend.append({"date": d.isoformat(), "alerts": r.randint(180, 480), "false_positives": r.randint(20, 90)})
+    alert_times = [a for (a,) in db.query(models.Alert.created_at).filter(models.Alert.created_at >= start)]
+    event_times = [e for (e,) in db.query(models.SecurityEvent.created_at).filter(models.SecurityEvent.created_at >= start)]
+    alerts_per_day, events_per_day = _per_day(alert_times, days), _per_day(event_times, days)
+    alert_trend = [{"date": d.isoformat(), "alerts": alerts_per_day[d], "events": events_per_day[d]} for d in days]
 
     return {
         "incidents": {
@@ -80,8 +90,7 @@ def analytics_overview(db: Session = Depends(get_db), current_user: models.User 
             "unassigned_open": stats["unassigned_open"],
             "trend": incident_trend,
         },
-        # Alert volume has no real source yet
-        "alerts": {"simulated": True, "trend": alert_trend},
+        "alerts": {"simulated": False, "trend": alert_trend},
     }
 
 
@@ -90,14 +99,18 @@ def list_reports(current_user: models.User = Depends(get_current_user)):
     return [{"id": k, "title": v} for k, v in REPORT_TYPES.items()]
 
 
+def _kpi_value(k: dict) -> str:
+    return "n/a" if k["value"] is None else f"{k['value']}{k['suffix']}"
+
+
 @router.get("/reports/{report_type}")
 def generate_report(report_type: str, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     if report_type not in REPORT_TYPES:
         raise HTTPException(status_code=404, detail="Unknown report type")
 
     stats = _incident_stats(db)
-    incident_section = {
-        "heading": "Incidents (live data)",
+    sections = [{
+        "heading": "Incidents",
         "simulated": False,
         "items": [
             {"label": "Total incidents", "value": stats["total"]},
@@ -107,42 +120,41 @@ def generate_report(report_type: str, db: Session = Depends(get_db), current_use
             *({"label": f"Severity: {k}", "value": v} for k, v in stats["by_severity"].items()),
             *({"label": f"Status: {k}", "value": v} for k, v in stats["by_status"].items()),
         ],
-    }
+    }]
 
-    sections = [incident_section]
     if report_type == "executive":
-        overview = simulation.dashboard_overview()
-        sections.append({
-            "heading": "Platform health",
-            "simulated": True,
-            "items": [{"label": k["label"], "value": f"{k['value']}{k['suffix']}"} for k in overview["kpis"]],
-        })
-        sections.append({
-            "heading": "Top recommendations",
-            "simulated": True,
-            "items": [{"label": f"#{i + 1}", "value": rec} for i, rec in enumerate(overview["recommendations"])],
-        })
+        state = overview.compute_state(db)
+        sections.append({"heading": "Platform health", "simulated": False,
+                         "items": [{"label": k["label"], "value": _kpi_value(k)} for k in overview.kpis(state)]})
+        sections.append({"heading": "Recommended actions", "simulated": False,
+                         "items": [{"label": f"#{i + 1}", "value": rec}
+                                   for i, rec in enumerate(overview.recommendations(state, db))]})
     elif report_type == "security":
-        soc = simulation.soc_overview()
+        s = soc.soc_overview(db)
         sections.append({
-            "heading": "SOC activity",
-            "simulated": True,
+            "heading": "SOC activity (24h)",
+            "simulated": False,
             "items": [
-                {"label": "Alerts (24h)", "value": soc["stats"]["alerts_24h"]},
-                {"label": "Mean time to detect", "value": f"{soc['stats']['mean_time_to_detect_min']} min"},
-                *({"label": f"{t['id']} {t['name']}", "value": t["detections"]} for t in soc["techniques"][:5]),
+                {"label": "Security events", "value": s["stats"]["events_24h"]},
+                {"label": "Alerts active", "value": s["stats"]["alerts_24h"]},
+                {"label": "Open alerts", "value": s["stats"]["open_alerts"]},
+                {"label": "Failed logins", "value": s["stats"]["failed_logins_24h"]},
+                *({"label": f"{t['id']} {t['name']} (7d)", "value": t["detections"]} for t in s["techniques"][:5]),
             ],
         })
-        dev = simulation.devsecops_overview()
-        sections.append({
-            "heading": "Application security",
-            "simulated": True,
-            "items": [
-                {"label": "Open vulnerabilities", "value": dev["stats"]["open_vulnerabilities"]},
-                {"label": "Secrets exposed", "value": dev["stats"]["secrets_exposed"]},
-                {"label": "Pipeline pass rate", "value": f"{dev['stats']['pipeline_pass_rate']}%"},
-            ],
-        })
+        dev = overview.devsecops.devsecops_overview(db)
+        if dev["scan"] is None:
+            items = [{"label": "Last scan", "value": "never: run a DevSecOps scan"}]
+        else:
+            vt = dev["vulnerability_totals"]
+            items = [
+                {"label": "Last scan", "value": dev["scan"]["finished_at"]},
+                {"label": "Dependencies checked", "value": dev["scan"]["dependencies"]["total"]},
+                {"label": "Known vulnerabilities", "value": f"{vt['critical']} critical, {vt['high']} high, "
+                                                           f"{vt['medium']} medium, {vt['low']} low, {vt['unknown']} unrated"},
+                {"label": "Possible secrets in repository", "value": len(dev["scan"]["secrets"])},
+            ]
+        sections.append({"heading": "Application security", "simulated": False, "items": items})
     else:  # compliance
         cloud = simulation.cloud_overview()
         sections.append({
@@ -160,7 +172,7 @@ def generate_report(report_type: str, db: Session = Depends(get_db), current_use
     return {
         "id": report_type,
         "title": REPORT_TYPES[report_type],
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": utcnow().isoformat(),
         "generated_by": current_user.full_name,
         "sections": sections,
     }

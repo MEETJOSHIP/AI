@@ -1,0 +1,11 @@
+[run]
+source = backend
+omit =
+    backend/tests/*
+    backend/venv/*
+    backend/migrations/versions/*
+branch = True
+
+[report]
+show_missing = True
+skip_covered = False

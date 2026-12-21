@@ -2,7 +2,7 @@ import React, { Suspense, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   Shield, LayoutDashboard, ShieldAlert, Network, Cloud, Code2, Sparkles, Boxes,
-  AlertTriangle, BarChart3, FileText, Crosshair, Users, LogOut, Menu, X, Circle,
+  AlertTriangle, BarChart3, FileText, Crosshair, Users, LogOut, Menu, X, Circle, ScrollText,
 } from "lucide-react";
 import { useAuth } from "../contexts/auth-context";
 import { roleLabel } from "../lib/format";
@@ -58,14 +58,18 @@ function NavItem({ item, onNavigate }) {
 }
 
 export default function Layout() {
-  const { user, logout } = useAuth();
+  const { user, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
 
   // Close the mobile menu whenever the route changes
   useEffect(() => setMenuOpen(false), [location.pathname]);
 
-  const items = user?.role === "admin" ? [...NAV, { to: "/admin/users", label: "User Management", icon: Users }] : NAV;
+  const items = [
+    ...NAV,
+    ...(["admin", "manager"].includes(user?.role) ? [{ to: "/audit", label: "Audit Log", icon: ScrollText }] : []),
+    ...(user?.role === "admin" ? [{ to: "/admin/users", label: "User Management", icon: Users }] : []),
+  ];
 
   const sidebar = (
     <nav className="flex flex-col gap-1 p-3" aria-label="Main">
@@ -115,7 +119,7 @@ export default function Layout() {
             </div>
           )}
           <button
-            onClick={logout}
+            onClick={signOut}
             className="flex items-center gap-1.5 text-[11px] text-slate-400 hover:text-red-400 border border-slate-700 hover:border-red-500/40 rounded px-2 py-1 transition-colors"
           >
             <LogOut className="w-3 h-3" /> Log out

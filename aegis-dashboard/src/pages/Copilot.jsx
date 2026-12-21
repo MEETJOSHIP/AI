@@ -7,12 +7,14 @@ import { Button, Card, PageHeader, inputClass } from "../components/ui";
 
 const WELCOME = {
   role: "assistant",
-  text: "Hi! I can answer questions about your incidents and the platform's modules. Pick a suggestion or type a question.",
+  text: "Hi! I can answer questions about your incidents, SOC alerts, NOC checks and DevSecOps scans. Pick a suggestion or type a question.",
 };
 
 export default function Copilot() {
-  const { token, logout } = useAuth();
+  const { logout } = useAuth();
   const suggestions = useApiData("/api/copilot/suggestions");
+  const info = useApiData("/api/copilot/info");
+  const engine = info.data?.engine;
   const [messages, setMessages] = useState([WELCOME]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -29,8 +31,8 @@ export default function Copilot() {
     setMessages((m) => [...m, { role: "user", text: q }]);
     setSending(true);
     try {
-      const res = await apiSend("POST", "/api/copilot/ask", token, { question: q });
-      setMessages((m) => [...m, { role: "assistant", text: res.answer }]);
+      const res = await apiSend("POST", "/api/copilot/ask", { question: q });
+      setMessages((m) => [...m, { role: "assistant", text: res.answer, engine: res.engine, model: res.model, notice: res.notice }]);
     } catch (err) {
       if (err instanceof UnauthorizedError) return logout();
       setMessages((m) => [...m, { role: "assistant", text: `Sorry, something went wrong: ${err.message}`, error: true }]);
@@ -44,7 +46,19 @@ export default function Copilot() {
       <PageHeader
         title="AI Copilot"
         icon={Sparkles}
-        description="Rule-based assistant over live incident data and module telemetry. No external AI service is called."
+        description={
+          engine === "claude"
+            ? `Answers come from Claude (${info.data.model}), which reads live platform data through read-only tools. If Claude is unreachable, the rule-based engine answers instead.`
+            : "Rule-based answers over live platform data. To answer with Claude, set ANTHROPIC_API_KEY on the API host (or run `ant auth login` there and set COPILOT_ENGINE=claude)."
+        }
+        actions={
+          engine && (
+            <span className={`text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+              engine === "claude" ? "bg-indigo-500/10 text-indigo-300 border-indigo-500/30" : "bg-slate-800 text-slate-400 border-slate-700"}`}>
+              {engine === "claude" ? "Claude" : "Rule-based"}
+            </span>
+          )
+        }
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -69,6 +83,12 @@ export default function Copilot() {
                   }`}
                 >
                   {m.text}
+                  {m.notice && <div className="mt-2 text-[10px] text-amber-400">{m.notice}</div>}
+                  {m.engine && (
+                    <div className="mt-1 text-[9px] uppercase tracking-wider text-slate-600">
+                      {m.engine === "claude" ? `Claude${m.model ? ` · ${m.model}` : ""}` : "Rule-based"}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -91,7 +111,7 @@ export default function Copilot() {
               className={inputClass}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about incidents, devices, cloud findings..."
+              placeholder="Ask about incidents, alerts, targets, vulnerabilities..."
               maxLength={500}
               aria-label="Question"
             />

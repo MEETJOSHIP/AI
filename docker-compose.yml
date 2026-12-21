@@ -9,7 +9,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      # 5433 on the host so it can run next to a locally installed PostgreSQL on 5432
+      - "5433:5432"
 
   redis:
     image: redis:7

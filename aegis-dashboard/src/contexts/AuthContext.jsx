@@ -1,68 +1,69 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { apiGet, loginRequest, UnauthorizedError } from "../services/api";
+import { apiGet, loginRequest, logoutRequest, setCsrfToken, UnauthorizedError } from "../services/api";
 import { AuthContext } from "./auth-context";
 
-const TOKEN_KEY = "aegis_token";
+// Older builds kept the JWT in localStorage. Sessions are cookie-based now; drop any leftover.
+localStorage.removeItem("aegis_token");
 
-/** Returns true if the JWT is missing, malformed or past its `exp` claim. */
-function isTokenExpired(token) {
-  try {
-    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return typeof payload.exp === "number" && payload.exp * 1000 <= Date.now();
-  } catch {
-    return true;
-  }
-}
-
-function loadStoredToken() {
-  const stored = localStorage.getItem(TOKEN_KEY);
-  return stored && !isTokenExpired(stored) ? stored : null;
-}
-
+/**
+ * status: "checking" while we ask the backend whether the session cookie is valid,
+ * then "authenticated" or "guest". Nothing about the session is stored in the browser
+ * except the httpOnly cookie, which page scripts can't read.
+ */
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(loadStoredToken);
   const [user, setUser] = useState(null);
+  const [status, setStatus] = useState("checking");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (token) {
-      localStorage.setItem(TOKEN_KEY, token);
-    } else {
-      localStorage.removeItem(TOKEN_KEY);
-    }
-  }, [token]);
+  const applySession = useCallback((me) => {
+    setCsrfToken(me.csrf_token);
+    setUser(me);
+    setStatus("authenticated");
+  }, []);
 
-  const logout = useCallback(() => {
-    setError("");
+  const clearSession = useCallback(() => {
+    setCsrfToken(null);
     setUser(null);
-    setToken(null);
+    setStatus("guest");
   }, []);
 
   const refreshUser = useCallback(async () => {
-    if (!token) return;
     try {
-      setUser(await apiGet("/api/auth/me", token));
+      applySession(await apiGet("/api/auth/me"));
     } catch (err) {
-      if (err instanceof UnauthorizedError) logout();
-      // Backend unreachable: keep the token; pages show their own errors
+      if (err instanceof UnauthorizedError) clearSession();
+      else setStatus((s) => (s === "checking" ? "guest" : s)); // backend down at start-up
     }
-  }, [token, logout]);
+  }, [applySession, clearSession]);
 
   useEffect(() => {
-    if (token) {
-      refreshUser();
-    } else {
-      setUser(null);
+    refreshUser();
+  }, [refreshUser]);
+
+  /** Called on a 401 from any page: the session is gone server-side. */
+  const logout = useCallback(() => {
+    setError("");
+    clearSession();
+  }, [clearSession]);
+
+  /** The user clicked "Log out": clear the cookie on the server too. */
+  const signOut = useCallback(async () => {
+    try {
+      await logoutRequest();
+    } catch {
+      // Unreachable backend: the cookie expires on its own; still leave the app
     }
-  }, [token, refreshUser]);
+    logout();
+  }, [logout]);
 
   const login = useCallback(async (email, password) => {
     setError("");
     setLoading(true);
     try {
       const data = await loginRequest(email, password);
-      setToken(data.access_token);
+      setCsrfToken(data.csrf_token);
+      applySession(await apiGet("/api/auth/me"));
       return true;
     } catch (err) {
       setError(err.message || "Could not reach the backend");
@@ -70,11 +71,13 @@ export function AuthProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applySession]);
 
   const value = useMemo(
-    () => ({ token, user, isAuthenticated: !!token, login, logout, refreshUser, loading, error }),
-    [token, user, login, logout, refreshUser, loading, error]
+    () => ({
+      user, status, isAuthenticated: status === "authenticated", login, logout, signOut, refreshUser, loading, error,
+    }),
+    [user, status, login, logout, signOut, refreshUser, loading, error]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

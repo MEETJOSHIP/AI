@@ -9,7 +9,8 @@ const HEIGHT = 520;
 const NODE_W = 132;
 const NODE_H = 40;
 
-const ZONE_LABEL = { external: "Internet", edge: "Edge / DMZ", core: "Core network", servers: "Server farm", cloud: "Cloud" };
+const ZONE_LABEL = { host: "API host", local: "Local services", internet: "Internet", saas: "SaaS / APIs" };
+const ms = (v) => (v == null ? "—" : `${v} ms`);
 
 /** Lay nodes out in one column per zone, spread evenly top to bottom. */
 function layout(zones, nodes) {
@@ -40,8 +41,8 @@ export default function DigitalTwin() {
       <PageHeader
         title="Digital Twin"
         icon={Boxes}
-        simulated
-        description="Live map of the infrastructure. Click a node to inspect it and its connections."
+        simulated={false}
+        description="The NOC's live checks drawn as a map: the API host linked to every monitored target. Click a node to inspect it."
       />
       <PageState {...twin}>
         {d && (
@@ -114,7 +115,7 @@ export default function DigitalTwin() {
                         </circle>
                         <text x={26} y={17} fontSize={11} fill="#e2e8f0">{n.label}</text>
                         <text x={26} y={31} fontSize={9} fill="#64748b">
-                          {n.type}{n.cpu != null ? ` · CPU ${n.cpu}%` : ""}
+                          {humanize(n.type)}{n.cpu != null ? ` · CPU ${n.cpu}%` : n.latency_ms != null ? ` · ${n.latency_ms} ms` : ""}
                         </text>
                       </g>
                     );
@@ -140,11 +141,22 @@ export default function DigitalTwin() {
                     <span className="text-slate-500">Status</span>
                     <span><StatusBadge status={selected.status} /></span>
                     <span className="text-slate-500">Type</span>
-                    <span className="capitalize text-slate-300">{selected.type}</span>
+                    <span className="text-slate-300">{humanize(selected.type)}</span>
+                    <span className="text-slate-500">Address</span>
+                    <span className="font-mono text-slate-300 break-all">{selected.address}</span>
                     <span className="text-slate-500">Zone</span>
                     <span className="text-slate-300">{ZONE_LABEL[selected.zone] ?? selected.zone}</span>
-                    <span className="text-slate-500">CPU</span>
-                    <span className="font-mono text-slate-300">{selected.cpu != null ? `${selected.cpu}%` : "—"}</span>
+                    {selected.cpu != null ? (
+                      <>
+                        <span className="text-slate-500">CPU</span>
+                        <span className="font-mono text-slate-300">{selected.cpu}%</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-slate-500">Latency</span>
+                        <span className="font-mono text-slate-300">{ms(selected.latency_ms)}</span>
+                      </>
+                    )}
                   </div>
                   <div>
                     <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5">Connections</div>
@@ -155,7 +167,7 @@ export default function DigitalTwin() {
                             {nodeLabel(e.source === selected.id ? e.target : e.source)}
                           </span>
                           <span className="flex items-center gap-2 flex-shrink-0">
-                            <span className="font-mono text-slate-500">{e.utilization}%</span>
+                            <span className="font-mono text-slate-500">{ms(e.latency_ms)}</span>
                             <StatusBadge status={e.status} />
                           </span>
                         </div>
@@ -165,7 +177,7 @@ export default function DigitalTwin() {
                 </div>
               ) : (
                 <div className="text-xs text-slate-500 space-y-2">
-                  <p>Select a node on the map to see its status, load and links.</p>
+                  <p>Select a node on the map to see its status, address and latency.</p>
                   <p>
                     {d.nodes.filter((n) => n.status !== "up").length} of {d.nodes.length} nodes need attention.
                   </p>

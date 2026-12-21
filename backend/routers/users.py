@@ -1,12 +1,13 @@
 import uuid
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from backend import models, schemas
 from backend.auth import get_current_user, require_role
 from backend.database import get_db
+from backend.services import audit, detection
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -24,6 +25,7 @@ def list_users(
 def update_role(
     user_id: uuid.UUID,
     payload: schemas.RoleUpdate,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(require_role(models.Role.admin)),
 ):
@@ -36,7 +38,17 @@ def update_role(
         if admins <= 1:
             raise HTTPException(status_code=400, detail="Cannot remove the last admin")
 
+    old_role = user.role
     user.role = payload.role
+    if old_role != payload.role:
+        audit.record(db, "user.role_changed", actor=current_user, target_type="user", target_id=user.id,
+                     detail={"email": user.email, "old_role": old_role.value, "new_role": payload.role.value}, request=request)
+        detection.record_event(
+            db, detection.ROLE_CHANGED, severity=models.Severity.medium, src_ip=audit.client_ip(request),
+            username=user.email, message=f"{current_user.email} changed {user.email} from {old_role.value} to {payload.role.value}",
+            detail={"old_role": old_role.value, "new_role": payload.role.value, "changed_by": current_user.email},
+            commit=False,
+        )
     db.commit()
     db.refresh(user)
     return user

@@ -20,7 +20,7 @@ export default function Analytics() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Analytics" icon={BarChart3} description="Incident trends from the database, alongside simulated alert volume." />
+      <PageHeader title="Analytics" icon={BarChart3} simulated={false} description="Incident, alert and security-event trends from the database." />
       <PageState {...analytics}>
         {d && (
           <>
@@ -75,17 +75,17 @@ export default function Analytics() {
               </Card>
             </div>
 
-            <Card title="Alert volume vs. false positives (14 days)" icon={Clock} iconClass="text-cyan-400" actions={<DataBadge simulated />}>
+            <Card title="SOC alerts and security events per day (14 days)" icon={Clock} iconClass="text-cyan-400" actions={<DataBadge simulated={d.alerts.simulated} />}>
               <div className="h-56">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={d.alerts.trend} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                     <CartesianGrid stroke="#1e293b" vertical={false} />
                     <XAxis dataKey="date" tickFormatter={shortDate} tick={AXIS_TICK} axisLine={false} tickLine={false} />
-                    <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} width={40} />
+                    <YAxis allowDecimals={false} tick={AXIS_TICK} axisLine={false} tickLine={false} width={40} />
                     <Tooltip {...CHART_TOOLTIP} labelFormatter={shortDate} />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                     <Line isAnimationActive={false} type="monotone" dataKey="alerts" name="Alerts" stroke="#818cf8" strokeWidth={2} dot={false} />
-                    <Line isAnimationActive={false} type="monotone" dataKey="false_positives" name="False positives" stroke="#f59e0b" strokeWidth={2} dot={false} />
+                    <Line isAnimationActive={false} type="monotone" dataKey="events" name="Security events" stroke="#f59e0b" strokeWidth={2} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>

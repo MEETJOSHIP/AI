@@ -8,11 +8,13 @@ import {
 } from "../components/ui";
 import { SEVERITIES, STATUSES, formatDateTime, humanize, timeAgo } from "../lib/format";
 
+const PAGE_SIZE = 20;
+
 const selectClass =
   "bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200 outline-none focus:border-indigo-500";
 
 function NewIncidentForm({ users, onCreated, onCancel }) {
-  const { token, logout } = useAuth();
+  const { logout } = useAuth();
   const [form, setForm] = useState({ title: "", description: "", severity: "medium", assigned_to: "" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -24,7 +26,7 @@ function NewIncidentForm({ users, onCreated, onCancel }) {
     setSaving(true);
     setError("");
     try {
-      await apiSend("POST", "/api/incidents/", token, {
+      await apiSend("POST", "/api/incidents/", {
         title: form.title.trim(),
         description: form.description.trim(),
         severity: form.severity,
@@ -78,20 +80,29 @@ function NewIncidentForm({ users, onCreated, onCancel }) {
 }
 
 export default function Incidents() {
-  const { token, user, logout } = useAuth();
+  const { user, logout } = useAuth();
   const [statusFilter, setStatusFilter] = useState("");
   const [severityFilter, setSeverityFilter] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [expanded, setExpanded] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [actionError, setActionError] = useState("");
+  const [page, setPage] = useState(0);
 
-  const query = new URLSearchParams();
-  if (statusFilter) query.set("status", statusFilter);
-  if (severityFilter) query.set("severity", severityFilter);
-  const qs = query.toString();
+  const filters = new URLSearchParams();
+  if (statusFilter) filters.set("status", statusFilter);
+  if (severityFilter) filters.set("severity", severityFilter);
+  const qs = filters.toString();
+  const query = new URLSearchParams(filters);
+  query.set("limit", String(PAGE_SIZE));
+  query.set("offset", String(page * PAGE_SIZE));
 
-  const incidents = useApiData(`/api/incidents/${qs ? `?${qs}` : ""}`, { interval: 10000 });
+  const incidents = useApiData(`/api/incidents/?${query}`, { interval: 10000 });
+  const items = incidents.data?.items;
+  const total = incidents.data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // If deletions shrink the list below the current page, step back.
+  if (incidents.data && page > 0 && page >= pages) setPage(pages - 1);
   const users = useApiData("/api/users/");
 
   const userById = useMemo(() => Object.fromEntries((users.data ?? []).map((u) => [u.id, u])), [users.data]);
@@ -101,7 +112,7 @@ export default function Incidents() {
     setBusyId(id);
     setActionError("");
     try {
-      await apiSend(method, `/api/incidents/${id}`, token, body);
+      await apiSend(method, `/api/incidents/${id}`, body);
       await incidents.reload();
     } catch (err) {
       if (err instanceof UnauthorizedError) return logout();
@@ -144,14 +155,14 @@ export default function Incidents() {
       )}
 
       <Card
-        title={incidents.data ? `${incidents.data.length} incident${incidents.data.length === 1 ? "" : "s"}` : "Incidents"}
+        title={incidents.data ? `${total} incident${total === 1 ? "" : "s"}` : "Incidents"}
         actions={
           <>
-            <select className={selectClass} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
+            <select className={selectClass} value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }} aria-label="Filter by status">
               <option value="">All statuses</option>
               {STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
             </select>
-            <select className={selectClass} value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)} aria-label="Filter by severity">
+            <select className={selectClass} value={severityFilter} onChange={(e) => { setSeverityFilter(e.target.value); setPage(0); }} aria-label="Filter by severity">
               <option value="">All severities</option>
               {SEVERITIES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}
             </select>
@@ -160,13 +171,13 @@ export default function Incidents() {
       >
         {actionError && <div className="mb-3 text-xs text-red-400">{actionError}</div>}
         <PageState {...incidents}>
-          {incidents.data?.length === 0 ? (
+          {items?.length === 0 ? (
             <EmptyState>
               {qs ? "No incidents match these filters." : "No incidents yet. Create one, or run the Attack Simulator."}
             </EmptyState>
           ) : (
             <div className="divide-y divide-slate-800/70">
-              {incidents.data?.map((inc) => {
+              {items?.map((inc) => {
                 const busy = busyId === inc.id;
                 const isOpen = expanded === inc.id;
                 return (
@@ -243,6 +254,17 @@ export default function Incidents() {
                   </div>
                 );
               })}
+            </div>
+          )}
+          {total > PAGE_SIZE && (
+            <div className="flex items-center justify-between pt-3 mt-1 border-t border-slate-800 text-xs text-slate-500">
+              <span>
+                Showing {page * PAGE_SIZE + 1}–{Math.min(total, (page + 1) * PAGE_SIZE)} of {total}
+              </span>
+              <div className="flex gap-2">
+                <Button variant="secondary" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Prev</Button>
+                <Button variant="secondary" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}>Next</Button>
+              </div>
             </div>
           )}
         </PageState>

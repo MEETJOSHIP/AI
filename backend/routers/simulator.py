@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from backend import models, schemas, simulation
 from backend.auth import get_current_user
 from backend.database import get_db
+from backend.services import audit
 
 router = APIRouter(prefix="/api/simulator", tags=["simulator"])
 
@@ -16,6 +17,7 @@ def list_scenarios(current_user: models.User = Depends(get_current_user)):
 @router.post("/run")
 def run_simulation(
     payload: schemas.SimulationRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
@@ -38,8 +40,11 @@ def run_simulation(
             assigned_to=current_user.id,
         )
         db.add(incident)
-        db.commit()
-        db.refresh(incident)
+        db.flush()
         result["incident_id"] = str(incident.id)
 
+    audit.record(db, "simulator.run", actor=current_user, target_type="scenario", target_id=payload.scenario,
+                 detail={"verdict": result["verdict"], "detection_rate": result["detection_rate"],
+                         "incident_id": result["incident_id"]}, request=request)
+    db.commit()
     return result

@@ -7,7 +7,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const { login, loading, error } = useAuth();
-  // On success the token is set and GuestOnly (App.jsx) redirects to the originally requested page
+  // On success the session cookie is set and GuestOnly (App.jsx) redirects to the originally requested page
   const handleSubmit = async (e) => {
     e.preventDefault();
     await login(email, password);
@@ -86,7 +86,7 @@ export default function Login() {
         </p>
 
         <p className="text-center text-[11px] text-slate-600 mt-3">
-          Only the Active Incidents panel reads from the backend; the other panels show simulated data.
+          Every module reads live data except CloudOps and the Attack Simulator, which are labelled Simulated.
         </p>
       </div>
     </div>

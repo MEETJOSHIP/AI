@@ -7,7 +7,7 @@ import { Card, PageHeader, PageState, Table } from "../components/ui";
 import { ROLES } from "../lib/format";
 
 export default function AdminUsers() {
-  const { token, user: me, logout, refreshUser } = useAuth();
+  const { user: me, logout, refreshUser } = useAuth();
   const users = useApiData("/api/users/");
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState("");
@@ -18,7 +18,7 @@ export default function AdminUsers() {
     setError("");
     setNotice("");
     try {
-      await apiSend("PATCH", `/api/users/${user.id}/role`, token, { role });
+      await apiSend("PATCH", `/api/users/${user.id}/role`, { role });
       setNotice(`${user.full_name} is now ${ROLES.find((r) => r.value === role)?.label ?? role}.`);
       await users.reload();
       if (user.id === me?.id) await refreshUser();

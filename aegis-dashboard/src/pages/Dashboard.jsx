@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Shield, TrendingUp, TrendingDown, Radio, AlertTriangle, ShieldAlert, Cloud, Network, Cpu,
+  Shield, Radio, AlertTriangle, ShieldAlert, Cloud, Network, Cpu,
   ChevronRight, Code2, Sparkles, Boxes, BarChart3, FileText, LayoutDashboard, Crosshair,
 } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
@@ -12,9 +12,9 @@ import { AXIS_TICK, CHART_TOOLTIP, SEV_STYLE, SEVERITIES, timeAgo } from "../lib
 
 const KPI_STYLE = {
   security_score: { color: "text-indigo-400", bar: "bg-indigo-500" },
-  infrastructure_health: { color: "text-emerald-400", bar: "bg-emerald-500" },
-  network_health: { color: "text-emerald-400", bar: "bg-emerald-500" },
-  cloud_health: { color: "text-cyan-400", bar: "bg-cyan-500" },
+  service_availability: { color: "text-emerald-400", bar: "bg-emerald-500" },
+  host_headroom: { color: "text-cyan-400", bar: "bg-cyan-500" },
+  patch_health: { color: "text-amber-400", bar: "bg-amber-500" },
 };
 
 const MODULES = [
@@ -60,26 +60,21 @@ export default function Dashboard() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {data.kpis.map((k) => {
               const style = KPI_STYLE[k.key] ?? KPI_STYLE.security_score;
-              const TrendIcon = k.trend >= 0 ? TrendingUp : TrendingDown;
+              const known = k.value !== null && k.value !== undefined;
               return (
-                <div key={k.key} className="bg-slate-900/60 border border-slate-800 rounded-lg p-4">
+                <div key={k.key} className="bg-slate-900/60 border border-slate-800 rounded-lg p-4" title={k.hint}>
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <span className="min-w-0 text-[11px] uppercase tracking-wider text-slate-500">{k.label}</span>
-                    <DataBadge simulated />
+                    <DataBadge simulated={false} />
                   </div>
-                  <div className="flex items-end justify-between">
-                    <div className={`text-3xl font-mono font-semibold ${style.color}`}>
-                      {k.value}
-                      <span className="text-base text-slate-500">{k.suffix}</span>
-                    </div>
-                    <div className={`flex items-center gap-0.5 text-xs font-mono ${k.trend >= 0 ? "text-emerald-400" : "text-red-400"}`}>
-                      <TrendIcon className="w-3.5 h-3.5" />
-                      {Math.abs(k.trend)}%
-                    </div>
+                  <div className={`text-3xl font-mono font-semibold ${known ? style.color : "text-slate-600"}`}>
+                    {known ? k.value : "n/a"}
+                    {known && <span className="text-base text-slate-500">{k.suffix}</span>}
                   </div>
                   <div className="mt-3 h-1 bg-slate-800 rounded-full overflow-hidden">
-                    <div className={`h-full ${style.bar} transition-all duration-700`} style={{ width: `${k.value}%` }} />
+                    <div className={`h-full ${style.bar} transition-all duration-700`} style={{ width: `${known ? k.value : 0}%` }} />
                   </div>
+                  <div className="mt-2 text-[10px] text-slate-600 leading-snug">{known ? k.hint : "No data yet: run a DevSecOps scan"}</div>
                 </div>
               );
             })}
@@ -87,7 +82,7 @@ export default function Dashboard() {
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <Card
-              title="Live Global Threat Map"
+              title="Threat Activity (24h)"
               icon={Network}
               className="lg:col-span-2"
               actions={
@@ -104,7 +99,7 @@ export default function Dashboard() {
                     Attack Sources <span className="text-slate-200">{data.threat_map.attack_sources}</span>
                   </div>
                   <div className="text-slate-500">
-                    Targeted Regions <span className="text-slate-200">{data.threat_map.targeted_regions}</span>
+                    Targeted Accounts <span className="text-slate-200">{data.threat_map.targeted_accounts}</span>
                   </div>
                   <div className="text-slate-500">
                     Total Incidents <span className="text-indigo-400">{summary.data?.total ?? "—"}</span>
@@ -124,13 +119,14 @@ export default function Dashboard() {
               }
             >
               <div className="space-y-2.5">
+                {data.alerts.length === 0 && <div className="text-xs text-slate-500">No alerts yet.</div>}
                 {data.alerts.map((a) => (
                   <div key={a.id} className="flex items-start gap-2 pb-2.5 border-b border-slate-800/70 last:border-0">
                     <span className={`mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0 ${SEV_STYLE[a.severity].dot}`} />
                     <div className="min-w-0">
                       <div className="text-xs text-slate-300 truncate">{a.text}</div>
                       <div className="text-[10px] font-mono text-slate-600">
-                        {a.source} · {timeAgo(a.timestamp, now)}
+                        {a.source}{a.technique ? ` · ${a.technique}` : ""} · {a.status} · {timeAgo(a.timestamp, now)}
                       </div>
                     </div>
                   </div>
@@ -174,7 +170,7 @@ export default function Dashboard() {
               )}
             </Card>
 
-            <Card title="AI Recommendations" icon={Cpu} actions={<DataBadge simulated />}>
+            <Card title="Recommendations" icon={Cpu} actions={<DataBadge simulated={false} />}>
               <div className="space-y-2.5">
                 {data.recommendations.map((r) => (
                   <div key={r} className="flex items-start gap-2 text-xs text-slate-400">
@@ -185,8 +181,9 @@ export default function Dashboard() {
               </div>
             </Card>
 
-            <Card title="Traffic Overview (Gbps, 24h)" icon={Cloud} iconClass="text-cyan-400" actions={<DataBadge simulated />}>
+            <Card title="Host Network Traffic (Mbps)" icon={Cloud} iconClass="text-cyan-400" actions={<DataBadge simulated={false} />}>
               <div className="h-36">
+                {data.traffic.length < 2 && <div className="text-xs text-slate-500">Collecting samples (every 10s)...</div>}
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={data.traffic} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
                     <defs>
@@ -196,10 +193,10 @@ export default function Dashboard() {
                       </linearGradient>
                     </defs>
                     <CartesianGrid stroke="#1e293b" vertical={false} />
-                    <XAxis dataKey="time" tick={AXIS_TICK} interval={5} axisLine={false} tickLine={false} />
+                    <XAxis dataKey="time" tick={AXIS_TICK} interval="preserveStartEnd" minTickGap={30} axisLine={false} tickLine={false} />
                     <YAxis tick={AXIS_TICK} axisLine={false} tickLine={false} width={28} />
                     <Tooltip {...CHART_TOOLTIP} />
-                    <Area isAnimationActive={false} type="monotone" dataKey="gbps" name="Gbps" stroke="#818cf8" strokeWidth={1.5} fill="url(#trafficFill)" />
+                    <Area isAnimationActive={false} type="monotone" dataKey="mbps" name="Mbps" stroke="#818cf8" strokeWidth={1.5} fill="url(#trafficFill)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
